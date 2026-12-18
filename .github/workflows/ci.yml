@@ -44,6 +44,13 @@ jobs:
             - uses: Swatinem/rust-cache@v2
             - run: cargo test --all-features --locked
 
+    fresh-resolve:
+        # Builds the way a new project does: no lockfile, stable Rust, default features, no test witnesses.
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v6
+            - run: rm Cargo.lock && CIRCOM_PROVER_TEST_WITNESS= cargo +stable check
+
     package:
         runs-on: ubuntu-latest
         steps:
