@@ -1,52 +1,60 @@
-on:
-  push:
-    branches:
-      - master
-  pull_request:
+name: CI
 
-name: Tests
+on:
+    push:
+        branches: [main]
+    pull_request:
+
+permissions:
+    contents: read
+
+env:
+    CARGO_TERM_COLOR: always
+    # gcc 15 defaults to C23, which breaks w2c2's bool typedef and GMP 6.3.0's configure. Keep until a C23-default runner passes without it.
+    CFLAGS: -std=gnu17
 
 jobs:
-  tests:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout sources
-        uses: actions/checkout@v2
-      - name: Install stable toolchain
-        uses: actions-rs/toolchain@v1
-        with:
-          profile: minimal
-          toolchain: stable
-          override: true
+    fmt:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v6
+            - name: Install the pinned toolchain
+              run: cargo --version && rustup component add rustfmt
+            - run: cargo fmt --all -- --check
 
-      # Install for Anvil
-      - name: Install Foundry
-        uses: foundry-rs/foundry-toolchain@v1
-        with:
-          version: nightly
+    clippy:
+        runs-on: ubuntu-latest
+        env:
+            RUSTFLAGS: -Dwarnings
+        steps:
+            - uses: actions/checkout@v6
+            - name: Install system dependencies
+              run: sudo apt-get update && sudo apt-get install -y build-essential cmake m4 nasm protobuf-compiler
+            - name: Install the pinned toolchain
+              run: cargo --version && rustup component add clippy
+            - uses: Swatinem/rust-cache@v2
+            - run: cargo clippy --all-targets --all-features --locked
 
-      - uses: Swatinem/rust-cache@v1
-        with:
-          cache-on-failure: true
+    test:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v6
+            - name: Install system dependencies
+              run: sudo apt-get update && sudo apt-get install -y build-essential cmake m4 nasm protobuf-compiler
+            - uses: Swatinem/rust-cache@v2
+            - run: cargo test --all-features --locked
 
-      - name: cargo test
-        run: |
-            export PATH=$HOME/bin:$PATH
-            cargo test
+    fresh-resolve:
+        # Builds the way a new project does: no lockfile, stable Rust, default features, no test witnesses.
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v6
+            - run: rm Cargo.lock && CIRCOM_PROVER_TEST_WITNESS= cargo +stable check
 
-  lint:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout sources
-        uses: actions/checkout@v2
-      - name: Install stable toolchain
-        uses: actions-rs/toolchain@v1
-        with:
-          profile: minimal
-          toolchain: stable
-          override: true
-          components: rustfmt, clippy
-      - name: cargo fmt
-        run: cargo fmt --all -- --check
-      - name: cargo clippy
-        run: cargo clippy -- -D warnings
+    package:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v6
+            - uses: Swatinem/rust-cache@v2
+            # The empty value overrides .cargo/config.toml, because test witnesses need test-vectors and the package leaves them out.
+            - run: CIRCOM_PROVER_TEST_WITNESS= cargo publish --dry-run --locked
