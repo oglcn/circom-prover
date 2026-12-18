@@ -1,32 +1,6 @@
 // Based on https://github.com/zkmopro/circom-compat/tree/wasm-delete
 
-//! ZKey Parsing
-//!
-//! Each ZKey file is broken into sections:
-//!  Header(1)
-//!       Prover Type 1 Groth
-//!  HeaderGroth(2)
-//!       n8q
-//!       q
-//!       n8r
-//!       r
-//!       NVars
-//!       NPub
-//!       DomainSize  (multiple of 2
-//!       alpha1
-//!       beta1
-//!       delta1
-//!       beta2
-//!       gamma2
-//!       delta2
-//!  IC(3)
-//!  Coefs(4)
-//!  PointsA(5)
-//!  PointsB1(6)
-//!  PointsB2(7)
-//!  PointsC(8)
-//!  PointsH(9)
-//!  Contributions(10)
+//! Parses snarkjs Groth16 zkey files. Sections: header (1), Groth16 header (2), IC (3), coefficients (4), points A, B1, B2, C and H (5 to 9), contributions (10).
 use ark_bls12_381::Bls12_381;
 use ark_ec::pairing::Pairing;
 use ark_ff::{BigInteger256, BigInteger384, Field, PrimeField};
@@ -69,8 +43,7 @@ impl FieldSerialization for Bn254 {
     type Fq = ark_bn254::Fq;
     type Fq2 = ark_bn254::Fq2;
 
-    // need to divide by R, since snarkjs outputs the zkey with coefficients
-    // multiplied by R^2
+    // snarkjs stores coefficients multiplied by R^2, so this divides by R.
     fn deserialize_field_fr<R: Read>(reader: &mut R) -> IoResult<Self::Fr> {
         let bigint = BigInteger256::deserialize_uncompressed(reader)?;
         Ok(Self::Fr::new_unchecked(
@@ -78,10 +51,9 @@ impl FieldSerialization for Bn254 {
         ))
     }
 
-    // skips the multiplication by R because Circom points are already in Montgomery form
+    // Circom points are already in Montgomery form, so new_unchecked skips the multiplication by R.
     fn deserialize_field<R: Read>(reader: &mut R) -> IoResult<Self::Fq> {
         let bigint = BigInteger256::deserialize_uncompressed_unchecked(reader)?;
-        // if you use Fq::new it multiplies by R
         Ok(Self::Fq::new_unchecked(bigint))
     }
 
@@ -127,8 +99,7 @@ impl FieldSerialization for Bls12_381 {
     type Fq = ark_bls12_381::Fq;
     type Fq2 = ark_bls12_381::Fq2;
 
-    // need to divide by R, since snarkjs outputs the zkey with coefficients
-    // multiplied by R^2
+    // snarkjs stores coefficients multiplied by R^2, so this divides by R.
     fn deserialize_field_fr<R: Read>(reader: &mut R) -> IoResult<Self::Fr> {
         let bigint = BigInteger256::deserialize_uncompressed(reader)?;
         Ok(Self::Fr::new_unchecked(
@@ -136,10 +107,9 @@ impl FieldSerialization for Bls12_381 {
         ))
     }
 
-    // skips the multiplication by R because Circom points are already in Montgomery form
+    // Circom points are already in Montgomery form, so new_unchecked skips the multiplication by R.
     fn deserialize_field<R: Read>(reader: &mut R) -> IoResult<Self::Fq> {
         let bigint = BigInteger384::deserialize_uncompressed(reader)?;
-        // if you use Fq::new it multiplies by R
         Ok(Self::Fq::new_unchecked(bigint))
     }
 
@@ -187,7 +157,6 @@ struct Section {
     size: usize,
 }
 
-/// Reads a SnarkJS ZKey file into an Arkworks ProvingKey.
 pub fn read_zkey<R: Read + Seek, P: Pairing + FieldSerialization>(
     reader: &mut R,
 ) -> IoResult<(ProvingKey<P>, ConstraintMatrices<P::Fr>)> {
@@ -197,7 +166,6 @@ pub fn read_zkey<R: Read + Seek, P: Pairing + FieldSerialization>(
     Ok((proving_key, matrices))
 }
 
-/// Reads a SnarkJS ZKey file into an Arkworks ProvingKey.
 pub fn read_proving_key<R: Read + Seek, P: Pairing + FieldSerialization>(
     reader: &mut R,
 ) -> IoResult<ProvingKey<P>> {
@@ -291,11 +259,10 @@ impl<'a, R: Read + Seek, P: Pairing + FieldSerialization> BinFile<'a, R, P> {
     }
 
     fn ic(&mut self, n_public: usize) -> IoResult<Vec<P::G1Affine>> {
-        // the range is non-inclusive so we do +1 to get all inputs
+        // IC has one point per public input, plus one for the constant 1.
         self.g1_section(n_public + 1, 3)
     }
 
-    /// Returns the [`ConstraintMatrices`] corresponding to the zkey
     pub fn matrices(&mut self) -> IoResult<ConstraintMatrices<P::Fr>> {
         let header = self.groth_header()?;
 
@@ -303,7 +270,6 @@ impl<'a, R: Read + Seek, P: Pairing + FieldSerialization> BinFile<'a, R, P> {
         self.reader.seek(SeekFrom::Start(section.position))?;
         let num_coeffs: u32 = self.reader.read_u32::<LittleEndian>()?;
 
-        // instantiate AB
         let mut matrices = vec![vec![vec![]; header.domain_size as usize]; 2];
         let mut max_constraint_index = 0;
         for _ in 0..num_coeffs {
@@ -317,11 +283,11 @@ impl<'a, R: Read + Seek, P: Pairing + FieldSerialization> BinFile<'a, R, P> {
         }
 
         let num_constraints = max_constraint_index as usize - header.n_public;
-        // Remove the public input constraints, Arkworks adds them later
+        // Arkworks adds the public input constraints itself, so drop them here.
         matrices.iter_mut().for_each(|m| {
             m.truncate(num_constraints);
         });
-        // This is taken from Arkworks' to_matrices() function
+        // Mirrors Arkworks' to_matrices().
         let a = matrices[0].clone();
         let b = matrices[1].clone();
         let a_num_non_zero: usize = a.iter().map(|lc| lc.len()).sum();
@@ -434,13 +400,10 @@ impl<P: Pairing + FieldSerialization> HeaderGroth<P> {
     }
 
     fn read<R: Read>(mut reader: &mut R) -> IoResult<Self> {
-        // TODO: Impl From<u32> in Arkworks
         let n8q: u32 = u32::deserialize_uncompressed(&mut reader)?;
-        // group order r of Bn254
         let q = P::deserialize_field(&mut reader)?;
 
         let n8r: u32 = u32::deserialize_uncompressed(&mut reader)?;
-        // Prime field modulus
         let r = P::deserialize_field_fr(&mut reader)?;
 
         let n_vars = u32::deserialize_uncompressed(&mut reader)? as usize;
@@ -499,7 +462,6 @@ impl ZkeyHeaderReader {
     pub fn read(&mut self) {
         let mut file = File::open(self.zkey_path.clone()).unwrap();
         let mut zkey_bytes = vec![0; 512];
-        // file.read_to_end(&mut zkey_bytes).unwrap();
         file.read_exact(&mut zkey_bytes).unwrap();
         self.data = Some(zkey_bytes);
         self.parse();
@@ -523,14 +485,6 @@ impl ZkeyHeaderReader {
         match section_n {
             1 => self.read_header(section_len),
             2 => self.read_groth16_header(section_len),
-            // 3 => self.read_ic(section_len),
-            // 4 => self.read_coefs(section_len),
-            // 5 => self.read_a(section_len),
-            // 6 => self.read_b1(section_len),
-            // 7 => self.read_b2(section_len),
-            // 8 => self.read_c(section_len),
-            // 9 => self.read_h(section_len),
-            // 10 => (|| {})(), // ignore reading the contributions
             _ => panic!("unknown section index"),
         }
     }
@@ -557,20 +511,11 @@ impl ZkeyHeaderReader {
 
     fn read_bigint(&mut self, n8: u32) -> BigUint {
         let usize_n8 = usize::try_from(n8).unwrap();
-        // convert an array of LE bytes to an array of LE 64 bit words
         let bytes = &self.data.as_ref().unwrap()[self.offset..(self.offset + usize_n8)];
-        // let mut words_64 = [0_u64; 4];
-        // for x in 0..4 {
-        //     for y in 0..8 {
-        //         words_64[x] += u64::from(bytes[x * 8 + y]) << (8 * y);
-        //     }
-        // }
         self.offset += usize_n8;
         BigUint::from_bytes_le(bytes)
-        // BigInteger256::new(words_64)
     }
 
-    // we start at the offset after the section length
     fn read_header(&mut self, _section_len: u64) {
         let key_type = self.read_u32();
         if key_type != 1 {
@@ -580,11 +525,9 @@ impl ZkeyHeaderReader {
 
     fn read_groth16_header(&mut self, _section_len: u64) {
         self.n8q = self.read_u32();
-        // read the q
         self.q = self.read_bigint(self.n8q);
 
         self.n8r = self.read_u32();
-        // read the r
         self.r = self.read_bigint(self.n8r);
 
         self.n_vars = self.read_u32();
@@ -610,8 +553,7 @@ mod tests {
             .into()
     }
 
-    // Circom snarkjs code:
-    // console.log(curve.G1.F.one)
+    // From snarkjs: `curve.G1.F.one`.
     fn fq_buf() -> Vec<u8> {
         vec![
             157, 13, 143, 197, 141, 67, 93, 211, 61, 11, 199, 245, 40, 235, 120, 10, 44, 70, 121,
@@ -619,10 +561,7 @@ mod tests {
         ]
     }
 
-    // Circom snarkjs code:
-    // const buff = new Uint8Array(curve.G1.F.n8*2);
-    // curve.G1.toRprLEM(buff, 0, curve.G1.one);
-    // console.dir( buff, { 'maxArrayLength': null })
+    // From snarkjs: `curve.G1.toRprLEM(buff, 0, curve.G1.one)`.
     fn g1_buf() -> Vec<u8> {
         vec![
             157, 13, 143, 197, 141, 67, 93, 211, 61, 11, 199, 245, 40, 235, 120, 10, 44, 70, 121,
@@ -632,10 +571,7 @@ mod tests {
         ]
     }
 
-    // Circom snarkjs code:
-    // const buff = new Uint8Array(curve.G2.F.n8*2);
-    // curve.G2.toRprLEM(buff, 0, curve.G2.one);
-    // console.dir( buff, { 'maxArrayLength': null })
+    // From snarkjs: `curve.G2.toRprLEM(buff, 0, curve.G2.one)`.
     fn g2_buf() -> Vec<u8> {
         vec![
             38, 32, 188, 2, 209, 181, 131, 142, 114, 1, 123, 73, 53, 25, 235, 220, 223, 26, 129,
@@ -648,7 +584,7 @@ mod tests {
         ]
     }
 
-    // Circom logs in Projective coordinates: console.log(curve.G1.one)
+    // From snarkjs: `curve.G1.one`, in projective coordinates.
     fn g1_one() -> ark_bn254::G1Affine {
         let x = ark_bn254::Fq::one();
         let y = ark_bn254::Fq::one() + ark_bn254::Fq::one();
@@ -656,7 +592,7 @@ mod tests {
         ark_bn254::G1Affine::from(ark_bn254::G1Projective::new(x, y, z))
     }
 
-    // Circom logs in Projective coordinates: console.log(curve.G2.one)
+    // From snarkjs: `curve.G2.one`, in projective coordinates.
     fn g2_one() -> ark_bn254::G2Affine {
         let x = ark_bn254::Fq2::new(
             fq_from_str(
@@ -735,20 +671,7 @@ mod tests {
 
     #[test]
     fn header() {
-        // `circom --r1cs` using the below file:
-        //
-        //  template Multiplier() {
-        //     signal private input a;
-        //     signal private input b;
-        //     signal output c;
-        //
-        //     c <== a*b;
-        // }
-        //
-        // component main = Multiplier();
-        //
-        // Then:
-        // `snarkjs zkey new circuit.r1cs powersOfTau28_hez_final_10.ptau test.zkey`
+        // test.zkey comes from `snarkjs zkey new` on a circom Multiplier (c <== a*b) with powersOfTau28_hez_final_10.ptau.
         let path = "./test-vectors/test.zkey";
         let mut file = File::open(path).unwrap();
         let mut binfile = BinFile::<_, Bn254>::new(&mut file).unwrap();
@@ -761,20 +684,6 @@ mod tests {
 
     #[test]
     fn bls_header() {
-        // `circom --r1cs` using the below file:
-        //
-        //  template Multiplier() {
-        //     signal private input a;
-        //     signal private input b;
-        //     signal output c;
-        //
-        //     c <== a*b;
-        // }
-        //
-        // component main = Multiplier();
-        //
-        // Then:
-        // `snarkjs zkey new circuit.r1cs powersOfTau28_hez_final_10.ptau test.zkey`
         let path = "./test-vectors/multiplier2_bls.zkey";
         let mut file = File::open(path).unwrap();
         let mut binfile = BinFile::<_, Bls12_381>::new(&mut file).unwrap();
@@ -791,7 +700,6 @@ mod tests {
         let mut file = File::open(path).unwrap();
         let (params, _matrices) = read_zkey::<_, Bn254>(&mut file).unwrap();
 
-        // Check IC
         let expected = vec![
             Bn254::deserialize_g1(
                 &mut &[
@@ -814,7 +722,6 @@ mod tests {
         ];
         assert_eq!(expected, params.vk.gamma_abc_g1);
 
-        // Check A Query
         let expected = vec![
             Bn254::deserialize_g1(
                 &mut &[
@@ -854,7 +761,6 @@ mod tests {
         ];
         assert_eq!(expected, params.a_query);
 
-        // B G1 Query
         let expected = vec![
             Bn254::deserialize_g1(
                 &mut &[
@@ -892,7 +798,6 @@ mod tests {
         ];
         assert_eq!(expected, params.b_g1_query);
 
-        // B G2 Query
         let expected = vec![
             Bn254::deserialize_g2(
                 &mut &[
@@ -940,7 +845,6 @@ mod tests {
         ];
         assert_eq!(expected, params.b_g2_query);
 
-        // Check L Query
         let expected = vec![
             Bn254::deserialize_g1(
                 &mut &[
@@ -963,7 +867,6 @@ mod tests {
         ];
         assert_eq!(expected, params.l_query);
 
-        // Check H Query
         let expected = vec![
             Bn254::deserialize_g1(
                 &mut &[

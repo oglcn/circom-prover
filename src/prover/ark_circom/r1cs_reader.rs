@@ -1,8 +1,6 @@
-// Based on https://github.com/zkmopro/circom-compat/tree/wasm-delete
+// Based on https://github.com/zkmopro/circom-compat/tree/wasm-delete and https://github.com/poma/zkutil
 
-//! R1CS circom file reader
-//! Based on <https://github.com/poma/zkutil>
-//! Spec: <https://github.com/iden3/r1csfile/blob/master/doc/r1cs_bin_format.md>
+//! Format spec: <https://github.com/iden3/r1csfile/blob/master/doc/r1cs_bin_format.md>
 use byteorder::{LittleEndian, ReadBytesExt};
 use std::io::{Error, ErrorKind};
 
@@ -48,11 +46,6 @@ pub struct R1CSFile<E: Pairing> {
 }
 
 impl<E: Pairing> R1CSFile<E> {
-    /// reader must implement the Seek trait, for example with a Cursor
-    ///
-    /// ```rust,ignore
-    /// let reader = BufReader::new(Cursor::new(&data[..]));
-    /// ```
     pub fn new<R: Read + Seek>(mut reader: R) -> IoResult<R1CSFile<E>> {
         let mut magic = [0u8; 4];
         reader.read_exact(&mut magic)?;
@@ -73,11 +66,9 @@ impl<E: Pairing> R1CSFile<E> {
 
         let num_sections = reader.read_u32::<LittleEndian>()?;
 
-        // section type -> file offset
         let mut sec_offsets = HashMap::<u32, u64>::new();
         let mut sec_sizes = HashMap::<u32, u64>::new();
 
-        // get file offset of each section
         for _ in 0..num_sections {
             let sec_type = reader.read_u32::<LittleEndian>()?;
             let sec_size = reader.read_u64::<LittleEndian>()?;
@@ -224,15 +215,14 @@ fn read_constraints<R: Read, E: Pairing>(
     size: u64,
     header: &Header,
 ) -> IoResult<Vec<Constraints<E>>> {
-    // Constraint vectors vary in length, so only a minimum section size can be checked up front.
-    let expected_min_size = header.n_constraints as u64 * 12; // Minimum 4 bytes per constraint vector count (3 vectors per constraint)
+    // Each constraint has 3 vectors, each starting with a 4-byte count. Vector lengths vary, so only this minimum can be checked up front.
+    let expected_min_size = header.n_constraints as u64 * 12;
     if size < expected_min_size {
         return Err(IoError(Error::new(
             ErrorKind::InvalidData,
             "Invalid constraints section size: too small for expected number of constraints",
         )));
     }
-    // Read exactly `size` bytes from this section and ensure nothing remains.
     let mut limited = reader.by_ref().take(size);
 
     let mut vec = Vec::with_capacity(header.n_constraints as usize);
@@ -244,7 +234,6 @@ fn read_constraints<R: Read, E: Pairing>(
         ));
     }
 
-    // Validate that the section was fully consumed
     let mut extra = [0u8; 1];
     let bytes_read = limited.read(&mut extra)?;
     if bytes_read != 0 {

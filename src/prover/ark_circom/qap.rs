@@ -102,7 +102,6 @@ impl R1CSToQAP for CircomReduction {
             .collect::<Vec<_>>();
         let domain_size = scalars.len();
         let domain = D::new(domain_size).ok_or(SynthesisError::PolynomialDegreeTooLarge)?;
-        // generate the lagrange coefficients
         domain.ifft_in_place(&mut scalars);
         Ok(scalars.into_par_iter().skip(1).step_by(2).collect())
     }

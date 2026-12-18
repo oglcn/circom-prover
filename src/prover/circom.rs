@@ -1,7 +1,6 @@
 // Based on https://github.com/zkmopro/circom-compat/tree/wasm-delete
 
-//! Helpers for converting Arkworks types to BigUint-tuples as expected by the
-//! Solidity Groth16 Verifier smart contracts
+//! Converts Arkworks types to the BigUint tuples that Solidity Groth16 verifiers expect.
 use ark_bls12_381::{
     Bls12_381, Fq as bls12_381_fq, Fq2 as bls12_381_Fq2, Fr as bls12_381_Fr,
     G1Affine as bls12_381_G1Affine, G2Affine as bls12_381_G2Affine,
@@ -49,7 +48,7 @@ impl From<Inputs> for Vec<bls12_381_Fr> {
     }
 }
 
-// Follow the interface: https://github.com/DefinitelyTyped/DefinitelyTyped/blob/master/types/snarkjs/index.d.cts
+// Same shape as snarkjs's proof types: https://github.com/DefinitelyTyped/DefinitelyTyped/blob/master/types/snarkjs/index.d.cts
 #[derive(Default, Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct G1 {
     pub x: BigUint,
@@ -64,7 +63,6 @@ impl G1 {
         (self.x.clone(), self.y.clone(), self.z.clone())
     }
 
-    // BN254
     pub fn to_bn254(self) -> bn254_G1Affine {
         let x: bn254_Fq = biguint_to_point(self.x);
         let y: bn254_Fq = biguint_to_point(self.y);
@@ -84,7 +82,6 @@ impl G1 {
         }
     }
 
-    // BLS12-381
     pub fn to_bls12_381(self) -> bls12_381_G1Affine {
         let x: bls12_381_fq = biguint_to_point(self.x);
         let y: bls12_381_fq = biguint_to_point(self.y);
@@ -115,7 +112,7 @@ pub struct G2 {
 type G2Tup = ([BigUint; 2], [BigUint; 2], [BigUint; 2]);
 
 impl G2 {
-    // NB: Serialize the c1 limb first.
+    // c1 comes first, as in snarkjs's Solidity calldata.
     pub fn as_tuple(&self) -> G2Tup {
         (
             [self.x[1].clone(), self.x[0].clone()],
@@ -124,7 +121,6 @@ impl G2 {
         )
     }
 
-    // BN254
     pub fn to_bn254(self) -> bn254_G2Affine {
         let [x0, x1] = self.x;
         let x = bn254_Fq2::new(biguint_to_point(x0), biguint_to_point(x1));
@@ -148,7 +144,6 @@ impl G2 {
         }
     }
 
-    // BLS12-381
     pub fn to_bls12_381(self) -> bls12_381_G2Affine {
         let [x0, x1] = self.x;
         let x = bls12_381_Fq2::new(biguint_to_point(x0), biguint_to_point(x1));
@@ -232,17 +227,14 @@ impl From<Proof> for ark_groth16::Proof<Bls12_381> {
     }
 }
 
-// Helper for converting a PrimeField to its BigUint representation for Ethereum compatibility
 fn biguint_to_point<F: PrimeField>(point: BigUint) -> F {
-    let buf_size: usize = F::MODULUS_BIT_SIZE.div_ceil(8).try_into().unwrap(); // Rounds up the division
+    let buf_size: usize = F::MODULUS_BIT_SIZE.div_ceil(8).try_into().unwrap();
     let mut buf = point.to_bytes_le();
     buf.resize(buf_size, 0u8);
     let bigint = F::BigInt::deserialize_uncompressed(&buf[..]).expect("always works");
     F::from_bigint(bigint).expect("always works")
 }
 
-// Helper for converting a PrimeField to its BigUint representation for Ethereum compatibility
-// (BigUint reads data as big endian)
 fn point_to_biguint<F: PrimeField>(point: F) -> BigUint {
     let point = point.into_bigint();
     let point_bytes = point.to_bytes_be();

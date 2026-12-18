@@ -57,7 +57,6 @@ pub fn generate_circom_proof(
     })
 }
 
-// Supports BN254 only; BLS12-381 proofs are rejected.
 pub fn verify_circom_proof(zkey_path: String, proof: CircomProof) -> Result<bool> {
     if proof.proof.curve.eq(CURVE_BLS12_381) {
         bail!("Not support {} yet", CURVE_BLS12_381)

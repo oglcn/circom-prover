@@ -92,7 +92,6 @@ pub fn verify(lib: ProofLib, zkey_path: String, proof: CircomProof) -> Result<bo
     }
 }
 
-// Conversions between PublicInputs and Vec<String>.
 impl From<Vec<String>> for PublicInputs {
     fn from(src: Vec<String>) -> Self {
         let pi = src

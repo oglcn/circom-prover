@@ -16,7 +16,6 @@ name = "circom_prover"
 default = ["rustwitness", "arkworks"]
 beta = ["witnesscalc", "rapidsnark"]
 
-# Witness Generation
 rustwitness = ["rust-witness"]
 witnesscalc = ["witnesscalc-adapter"]
 circom-witnesscalc = [
@@ -25,7 +24,6 @@ circom-witnesscalc = [
     "once_cell",
 ]
 
-# Proof Generation
 arkworks = [
     "ark-serialize",
     "ark-ec",
@@ -40,13 +38,14 @@ arkworks = [
 ]
 rapidsnark = [
     "rust-rapidsnark",
+    # Proofs still pass through Arkworks types; see zkmopro/mopro#329.
     "ark-bn254",
     "ark-ec",
     "ark-std",
     "ark-serialize",
     "ark-ff",
     "ark-groth16",
-    "ark-bls12-381",   # TODO: remove this See https://github.com/zkmopro/mopro/issues/329
+    "ark-bls12-381",
     "ark-relations",
     "ark-poly",
 ]
@@ -65,7 +64,6 @@ uuid = { version = "1.9.1", features = ["v4"] }
 serde_json = "1.0.94"
 serde = { version = "1.0", features = ["derive"] }
 
-# arkworks
 ark-ec = { version = "=0.5.0", default-features = false, features = [
     "parallel",
 ], optional = true }
@@ -89,27 +87,19 @@ ark-poly = { version = "=0.5.0", default-features = false, features = [
 ], optional = true }
 rand = { version = "0.8", features = ["std"] }
 
-# witnesscalc-adapter
 witnesscalc-adapter = { version = "0.1", optional = true }
 
-# circom-witnesscalc
 circom-witnesscalc = { version = "0.2.1", optional = true }
 once_cell = { version = "1.21.3", optional = true }
 
-# rapidsnark
 rust-rapidsnark = { version = "0.1", optional = true }
 
-
-# ethereum
 rayon = { version = "1.10.0" }
 hex-literal = "0.4.1"
 
 [build-dependencies]
-# rust-witness
 rust-witness = { version = "0.1", optional = true }
-# witnesscalc-adapter
 witnesscalc-adapter = { version = "0.1", optional = true }
-# rapidsnark
 rust-rapidsnark = { version = "0.1", optional = true }
 
 [dev-dependencies]

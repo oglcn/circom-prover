@@ -7,11 +7,8 @@ use std::str::FromStr;
 #[cfg(any(feature = "witnesscalc", feature = "circom-witnesscalc"))]
 use witnesscalc_adapter::parse_witness_to_bigints;
 
-/// Witness function signature for rust_witness (inputs) -> witness
 type RustWitnessWtnsFn = fn(HashMap<String, Vec<BigInt>>) -> Vec<BigInt>;
-/// Witness function signature for witnesscalc_adapter (inputs) -> witness
 type WitnesscalcWtnsFn = fn(&str) -> anyhow::Result<Vec<u8>>;
-/// Witness function signature for circom-witnesscalc (json_input) -> witness
 type CircomWitnessCalcWtnsFn = fn(&str) -> anyhow::Result<Vec<u8>>;
 
 #[derive(Debug, Clone, Copy)]

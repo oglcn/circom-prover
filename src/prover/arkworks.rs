@@ -29,10 +29,8 @@ pub fn generate_circom_proof(
     let file = File::open(&zkey_path)?;
     let mut reader = std::io::BufReader::new(file);
 
-    // check the prime in the header
     let (proof, pub_inputs) = if header_reader.r == BigUint::from(ark_bn254::Fr::MODULUS) {
         let (proving_key, matrices) = read_zkey::<_, Bn254>(&mut reader)?;
-        // Get the result witness from the background thread
         let witnesses = witness_thread
             .join()
             .map_err(|_e| anyhow::anyhow!("witness thread panicked"))
@@ -66,7 +64,6 @@ pub fn verify_circom_proof(zkey_path: String, proof: CircomProof) -> Result<bool
         let proving_key = read_proving_key::<_, Bls12_381>(&mut reader)?;
         verify(proving_key.vk, proof.proof.into(), proof.pub_inputs)
     } else {
-        // unknown curve
         bail!("unknown curve detected in zkey")
     }
 }
@@ -88,7 +85,6 @@ fn prove<T: Pairing + FieldSerialization>(
         .iter()
         .map(|scalar| BigUint::from_bytes_le(scalar.into_bigint().to_bytes_le().as_ref()))
         .collect::<Vec<BigUint>>();
-    // build the proof
     let ark_proof = Groth16::<T, CircomReduction>::create_proof_with_reduction_and_matrices(
         &pkey,
         r,
