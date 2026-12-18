@@ -7,7 +7,7 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/zkmopro/circom-prover"
 documentation = "https://zkmopro.org/"
 homepage = "https://zkmopro.org/"
-exclude = ["test-vectors/*"]
+exclude = ["test-vectors/*", ".cargo/*", ".github/*"]
 
 [lib]
 name = "circom_prover"
