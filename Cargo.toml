@@ -4,7 +4,7 @@ version = "0.1.5"
 edition = "2021"
 description = "Circom prover is a Rust library for generating and verifying proofs for Circom circuits."
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/zkmopro/mopro"
+repository = "https://github.com/zkmopro/circom-prover"
 documentation = "https://zkmopro.org/"
 homepage = "https://zkmopro.org/"
 exclude = ["test-vectors/*"]
@@ -59,7 +59,7 @@ num-bigint = { version = "0.4.3", default-features = false, features = [
     "serde",
 ] }
 anyhow = "1.0.95"
-rust-witness = { workspace = true, optional = true }
+rust-witness = { version = "0.1", optional = true }
 byteorder = { version = "1.0.0" }
 uuid = { version = "1.9.1", features = ["v4"] }
 serde_json = "1.0.94"
@@ -106,7 +106,7 @@ hex-literal = "0.4.1"
 
 [build-dependencies]
 # rust-witness
-rust-witness = { workspace = true, optional = true }
+rust-witness = { version = "0.1", optional = true }
 # witnesscalc-adapter
 witnesscalc-adapter = { version = "0.1", optional = true }
 # rapidsnark
