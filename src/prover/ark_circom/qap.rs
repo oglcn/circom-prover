@@ -95,7 +95,7 @@ impl R1CSToQAP for CircomReduction {
         _: F,
         delta_inverse: F,
     ) -> Result<Vec<F>, SynthesisError> {
-        // the usual H query has domain-1 powers. Z has domain powers. So HZ has 2*domain-1 powers.
+        // H has domain-1 powers and Z has domain powers, so HZ has 2*domain-1 powers.
         let mut scalars = (0..2 * max_power + 1)
             .into_par_iter()
             .map(|i| delta_inverse * t.pow([i as u64]))
