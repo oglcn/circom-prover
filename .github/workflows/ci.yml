@@ -1,0 +1,53 @@
+name: CI
+
+on:
+    push:
+        branches: [main]
+    pull_request:
+
+permissions:
+    contents: read
+
+env:
+    CARGO_TERM_COLOR: always
+    # gcc 15 defaults to C23, which breaks w2c2's bool typedef and GMP 6.3.0's configure. Keep until a C23-default runner passes without it.
+    CFLAGS: -std=gnu17
+
+jobs:
+    fmt:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v6
+            - name: Install the pinned toolchain
+              run: cargo --version && rustup component add rustfmt
+            - run: cargo fmt --all -- --check
+
+    clippy:
+        runs-on: ubuntu-latest
+        env:
+            RUSTFLAGS: -Dwarnings
+        steps:
+            - uses: actions/checkout@v6
+            - name: Install system dependencies
+              run: sudo apt-get update && sudo apt-get install -y build-essential cmake m4 nasm protobuf-compiler
+            - name: Install the pinned toolchain
+              run: cargo --version && rustup component add clippy
+            - uses: Swatinem/rust-cache@v2
+            - run: cargo clippy --all-targets --all-features --locked
+
+    test:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v6
+            - name: Install system dependencies
+              run: sudo apt-get update && sudo apt-get install -y build-essential cmake m4 nasm protobuf-compiler
+            - uses: Swatinem/rust-cache@v2
+            - run: cargo test --all-features --locked
+
+    package:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v6
+            - uses: Swatinem/rust-cache@v2
+            # Set but empty, so .cargo/config.toml can't turn on test witnesses, which need the excluded test-vectors.
+            - run: CIRCOM_PROVER_TEST_WITNESS= cargo publish --dry-run --locked
