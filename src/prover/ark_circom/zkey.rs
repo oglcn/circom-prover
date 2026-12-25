@@ -196,6 +196,15 @@ pub fn read_proving_key<R: Read + Seek, P: Pairing + FieldSerialization>(
     binfile.proving_key()
 }
 
+/// Reads only the verifying key (sections 2 and 3). The proving-key sections are not read or checked.
+pub fn read_verifying_key<R: Read + Seek, P: Pairing + FieldSerialization>(
+    reader: &mut R,
+) -> IoResult<VerifyingKey<P>> {
+    let mut binfile = BinFile::<R, P>::new(reader)?;
+    let header = binfile.groth_header()?;
+    binfile.verifying_key(&header)
+}
+
 #[derive(Debug)]
 struct BinFile<'a, R, P: Pairing + FieldSerialization> {
     #[allow(dead_code)]
@@ -241,21 +250,13 @@ impl<'a, R: Read + Seek, P: Pairing + FieldSerialization> BinFile<'a, R, P> {
 
     fn proving_key(&mut self) -> IoResult<ProvingKey<P>> {
         let header = self.groth_header()?;
-        let ic = self.ic(header.n_public)?;
+        let vk = self.verifying_key(&header)?;
 
         let a_query = self.a_query(header.n_vars)?;
         let b_g1_query = self.b_g1_query(header.n_vars)?;
         let b_g2_query = self.b_g2_query(header.n_vars)?;
         let l_query = self.l_query(header.n_vars - header.n_public - 1)?;
         let h_query = self.h_query(header.domain_size as usize)?;
-
-        let vk = VerifyingKey::<P> {
-            alpha_g1: header.verifying_key.alpha_g1,
-            beta_g2: header.verifying_key.beta_g2,
-            gamma_g2: header.verifying_key.gamma_g2,
-            delta_g2: header.verifying_key.delta_g2,
-            gamma_abc_g1: ic,
-        };
 
         let pk = ProvingKey::<P> {
             vk,
@@ -269,6 +270,16 @@ impl<'a, R: Read + Seek, P: Pairing + FieldSerialization> BinFile<'a, R, P> {
         };
 
         Ok(pk)
+    }
+
+    fn verifying_key(&mut self, header: &HeaderGroth<P>) -> IoResult<VerifyingKey<P>> {
+        Ok(VerifyingKey {
+            alpha_g1: header.verifying_key.alpha_g1,
+            beta_g2: header.verifying_key.beta_g2,
+            gamma_g2: header.verifying_key.gamma_g2,
+            delta_g2: header.verifying_key.delta_g2,
+            gamma_abc_g1: self.ic(header.n_public)?,
+        })
     }
 
     fn get_section(&self, id: u32) -> Section {
@@ -588,6 +599,24 @@ impl ZkeyHeaderReader {
     }
 }
 
+/// A zkey in which only the header and verifying-key sections (1 to 3) can be found.
+#[cfg(test)]
+pub(crate) fn zkey_with_only_verifying_key(path: &str) -> Vec<u8> {
+    let mut zkey = std::fs::read(path).unwrap();
+    // The curve does not matter for listing the sections.
+    let sections = BinFile::<_, Bn254>::new(&mut std::io::Cursor::new(&zkey))
+        .unwrap()
+        .sections;
+    for (_, sections) in sections.into_iter().filter(|(id, _)| *id > 3) {
+        for section in sections {
+            // The 4-byte id comes before the 8-byte length.
+            let id = section.position as usize - 12;
+            zkey[id..id + 4].fill(0xff);
+        }
+    }
+    zkey
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -756,8 +785,8 @@ mod tests {
         buf
     }
 
-    // Loads multiplier2_bls.zkey with `bytes` written at `offset` inside a section.
-    fn load_patched_bls(section: u32, offset: usize, bytes: &[u8]) -> IoResult<()> {
+    // multiplier2_bls.zkey with `bytes` written at `offset` inside a section.
+    fn patched_bls(section: u32, offset: usize, bytes: &[u8]) -> Cursor<Vec<u8>> {
         let mut zkey = std::fs::read("./test-vectors/multiplier2_bls.zkey").unwrap();
         let section = BinFile::<_, Bls12_381>::new(&mut Cursor::new(&zkey))
             .unwrap()
@@ -765,17 +794,29 @@ mod tests {
         assert!(offset + bytes.len() <= section.size);
         let start = section.position as usize + offset;
         zkey[start..start + bytes.len()].copy_from_slice(bytes);
-        read_proving_key::<_, Bls12_381>(&mut Cursor::new(zkey)).map(|_| ())
+        Cursor::new(zkey)
     }
 
     fn assert_bls_point_is_invalid(section: u32, offset: usize, point: &[u8]) {
+        let mut zkey = patched_bls(section, offset, point);
         assert!(
             matches!(
-                load_patched_bls(section, offset, point),
+                read_proving_key::<_, Bls12_381>(&mut zkey),
                 Err(SerializationError::InvalidData)
             ),
             "section {section}, offset {offset}"
         );
+
+        zkey.set_position(0);
+        let vk = read_verifying_key::<_, Bls12_381>(&mut zkey);
+        if section <= 3 {
+            assert!(
+                matches!(vk, Err(SerializationError::InvalidData)),
+                "verifying key, section {section}, offset {offset}"
+            );
+        } else {
+            assert!(vk.is_ok(), "verifying key, section {section}");
+        }
     }
 
     // Section and offset of the verifying-key points. Section 2 starts with 100 bytes of field and circuit sizes.
@@ -848,8 +889,41 @@ mod tests {
         }
 
         // Proving-key points are only checked to be on the curve.
-        assert!(load_patched_bls(5, 0, &g1).is_ok());
-        assert!(load_patched_bls(7, 0, &g2).is_ok());
+        assert!(read_proving_key::<_, Bls12_381>(&mut patched_bls(5, 0, &g1)).is_ok());
+        assert!(read_proving_key::<_, Bls12_381>(&mut patched_bls(7, 0, &g2)).is_ok());
+    }
+
+    #[test]
+    fn bn254_verifying_key_points_are_checked() {
+        let path = "./test-vectors/multiplier2_final.zkey";
+        let good = std::fs::read(path).unwrap();
+        let mut binfile = Cursor::new(&good);
+        let binfile = BinFile::<_, Bn254>::new(&mut binfile).unwrap();
+        // alpha follows 84 bytes of field and circuit sizes in section 2; section 3 starts with the first IC point.
+        for offset in [
+            binfile.get_section(2).position + 84,
+            binfile.get_section(3).position,
+        ] {
+            // With x set to 0 and y kept, the point is off the curve.
+            let mut zkey = good.clone();
+            let offset = offset as usize;
+            zkey[offset..offset + 32].fill(0);
+            assert!(matches!(
+                read_verifying_key::<_, Bn254>(&mut Cursor::new(zkey)),
+                Err(SerializationError::InvalidData)
+            ));
+        }
+    }
+
+    #[test]
+    fn verifying_key_is_the_one_in_the_proving_key() {
+        fn check<P: Pairing + FieldSerialization>(path: &str) {
+            let pk = read_proving_key::<_, P>(&mut File::open(path).unwrap()).unwrap();
+            let vk = read_verifying_key::<_, P>(&mut File::open(path).unwrap()).unwrap();
+            assert_eq!(vk, pk.vk, "{path}");
+        }
+        check::<Bn254>("./test-vectors/multiplier2_final.zkey");
+        check::<Bls12_381>("./test-vectors/multiplier2_bls.zkey");
     }
 
     #[test]
